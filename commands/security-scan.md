@@ -23,62 +23,75 @@ Run a comprehensive security scan on the codebase using OWASP Top 10 checks.
 
 ### Step 2: Code Security Scan
 
+**Scope: always scan both `src/` and `api/`.** `api/` holds the server code (auth, tenant data, billing), so a scan that skips it is incomplete. If the project has no `api/`, use its server code directory instead and say so in the report. Only narrow the scope when the user passes a specific directory.
+
 Search for common vulnerability patterns:
 
 #### Injection Vulnerabilities (A03)
 ```bash
 # SQL Injection
-grep -rn "query.*\`\|execute.*\+" --include="*.ts" --include="*.js" src/
+grep -rn "query.*\`\|execute.*+" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 
 # Command Injection
-grep -rn "exec\s*(\s*\`\|spawn.*shell.*true" --include="*.ts" --include="*.js" src/
+grep -rn "exec\s*(\s*\`\|spawn.*shell.*true" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 
 # XSS
-grep -rn "innerHTML\s*=\|dangerouslySetInnerHTML" --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" src/
+grep -rn "innerHTML\s*=\|dangerouslySetInnerHTML" --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" --exclude-dir=node_modules src/ api/
 ```
 
 #### Authentication Issues (A07)
 ```bash
 # Weak hashing
-grep -rn "createHash.*md5\|sha1" --include="*.ts" --include="*.js" src/
+grep -rn "createHash.*md5\|sha1" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 
 # JWT without expiration
-grep -rn "jwt\.sign" --include="*.ts" --include="*.js" src/
+grep -rn "jwt\.sign" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 
 # Hardcoded secrets
-grep -rn "password\s*=\s*['\"].*['\"]\|api_key\s*=\s*['\"]" --include="*.ts" --include="*.js" src/
+grep -rn "password\s*=\s*['\"].*['\"]\|api_key\s*=\s*['\"]" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 ```
 
 #### Access Control Issues (A01)
 ```bash
 # Missing authorization
-grep -rn "findById\|findOne.*params" --include="*.ts" --include="*.js" src/
+grep -rn "findById\|findOne.*params" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 
 # Path traversal
-grep -rn "path\.join.*params\|path\.join.*query" --include="*.ts" --include="*.js" src/
+grep -rn "path\.join.*params\|path\.join.*query" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 ```
 
 #### Security Misconfiguration (A05)
 ```bash
 # Debug mode
-grep -rn "DEBUG\s*=\s*true\|NODE_ENV.*development" --include="*.ts" --include="*.js" src/
+grep -rn "DEBUG\s*=\s*true\|NODE_ENV.*development" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 
 # CORS wildcard
-grep -rn "origin.*\*" --include="*.ts" --include="*.js" src/
+grep -rn "origin.*\*" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 ```
 
 ### Step 3: Secrets Detection
 
-Check for hardcoded secrets:
+1. **Run gitleaks** (required; always keep `--redact` so secrets are not printed)
+   ```bash
+   # Full commit history
+   gitleaks git . --redact --no-banner --verbose
+
+   # Uncommitted changes to tracked files, then staged changes
+   gitleaks git . --pre-commit --redact --no-banner --verbose
+   gitleaks git . --staged --redact --no-banner --verbose
+   ```
+   Exit code 0 means clean and 1 means leaks were found or the scan errored, so read the output. Untracked files are not covered, so check those separately. `.gitleaksignore` holds findings that were already reviewed; do not add to it without the user's approval. If gitleaks is not installed, report this step as NOT RUN rather than clean.
+
+2. **Check for hardcoded secrets by pattern:**
 ```bash
 # API keys and tokens
-grep -rn "sk-\|pk_\|api_key\|apiKey\|secret_key\|secretKey" --include="*.ts" --include="*.js" src/
+grep -rn "sk-\|pk_\|api_key\|apiKey\|secret_key\|secretKey" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 
 # Private keys
-grep -rn "BEGIN.*PRIVATE KEY\|-----BEGIN RSA" --include="*.ts" --include="*.js" --include="*.pem" src/
+grep -rn "BEGIN.*PRIVATE KEY\|-----BEGIN RSA" --include="*.ts" --include="*.js" --include="*.pem" --exclude-dir=node_modules src/ api/
 
 # AWS credentials
-grep -rn "AKIA\|aws_access_key\|aws_secret" --include="*.ts" --include="*.js" src/
+grep -rn "AKIA\|aws_access_key\|aws_secret" --include="*.ts" --include="*.js" --exclude-dir=node_modules src/ api/
 ```
 
 ### Step 4: Report Findings
@@ -89,6 +102,8 @@ Format results as:
 ## Security Scan Results
 Scan completed: {timestamp}
 Files scanned: {count}
+Directories scanned: {src/, api/}
+gitleaks: {clean | N findings | NOT RUN}
 
 ### Critical Issues (Fix Immediately)
 1. **[A03] SQL Injection** in `src/api/users.ts:45`
@@ -127,7 +142,7 @@ Files scanned: {count}
 
 ## Scan Scope Options
 
-**Full scan** (default):
+**Full scan** (default, covers `src/` and `api/` plus gitleaks):
 ```
 /security-scan
 ```
